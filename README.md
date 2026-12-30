@@ -171,6 +171,27 @@ Together these make a deposit-free bank playable. Sell the whole deposit book, s
 on equity and wholesale money as a finance company — profitable, faster to steer, and one capital breach
 away from having no funding at all.
 
+## First-month walkthrough
+
+A new bank can start with an optional walkthrough of the core loop on the real screens: read the two
+ratios that can end the charter, set a rate, approve or deny a loan in the review queue, and advance
+to month-end to see the books change. Skip it at any step. Completion (or a skip) is remembered on
+this device so a later visit is not nagged; **Settings › Walkthrough** replays it. The coach card
+and highlights work on a phone as well as a desktop.
+
+## Goals
+
+Overview lists four milestones that fit the existing model — they do not change the economics or
+add a win condition:
+
+* **Close the first month** — reach the first month-end.
+* **Close a profitable month** — finish any month with positive net income.
+* **Survive the first year** — hold the charter for 360 days.
+* **Grow equity 10%** — lift equity at least 10% above the capital the charter opened with.
+
+Each goal shows progress and a completion notice. Aggressive Growth still has its own investor
+asset tests; those remain a failure rule, separate from these goals.
+
 ## The loop
 
 1. Applicants arrive daily — deposit accounts most often, then cards, personal loans, auto loans,
@@ -339,7 +360,8 @@ actually posts.
 
 Speed is paused / 1× / 4× / 15×, where 1× is 2.5 real seconds per simulated day, so a 30-day month
 closes every 75 seconds (5 seconds at 15×). Space toggles pause; `1`, `2`, `3` select the speeds.
-The theme button cycles auto / light / dark.
+The theme button cycles auto / light / dark. **Settings › Walkthrough** replays the first-month
+guide. Goals stay on Overview for the life of the charter.
 
 ## Notes on the implementation
 

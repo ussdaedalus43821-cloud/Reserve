@@ -339,6 +339,33 @@ pre.devdump{background:#151b23;border:1px solid #2a333f;border-radius:6px;paddin
 .logline .lt{font-family:var(--mono);color:var(--text-3);flex:0 0 auto;font-size:11px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 
+/* ============ first-month walkthrough & goals ============ */
+.tut-root{position:fixed;inset:0;z-index:45;pointer-events:none}
+.tut-spot{position:fixed;border-radius:10px;box-shadow:0 0 0 9999px rgba(8,12,18,.48),
+  0 0 0 3px var(--accent);pointer-events:none;transition:top .18s ease,left .18s ease,width .18s ease,height .18s ease}
+.tut-coach{position:fixed;z-index:62;pointer-events:auto;background:var(--panel);border:1px solid var(--line);
+  border-radius:12px;box-shadow:var(--shadow-lg);width:min(420px,calc(100vw - 24px));
+  max-height:min(46vh,380px);display:flex;flex-direction:column}
+.tut-coach .th{padding:12px 14px 0;display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.tut-coach .th h2{font-size:15px;letter-spacing:-.2px}
+.tut-coach .stepn{font-size:11px;color:var(--text-3);font-family:var(--mono);white-space:nowrap}
+.tut-coach .tb{padding:8px 14px 4px;color:var(--text-2);font-size:12.5px;overflow:auto}
+.tut-coach .tf{padding:10px 14px 12px;display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.tut-hl{outline:2px solid var(--accent);outline-offset:3px;border-radius:6px;
+  box-shadow:0 0 0 6px var(--accent-soft);position:relative;z-index:2}
+body.tut-on main{padding-bottom:min(48vh,400px)}
+body.tut-on #toasts{top:72px;bottom:auto}
+.goal{padding:8px 0;border-bottom:1px solid var(--line)}
+.goal:last-child{border-bottom:0;padding-bottom:0}
+.goal:first-child{padding-top:0}
+.goal .gt{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.goal .gn{font-weight:600;font-size:12.5px}
+.goal .gp{font-family:var(--mono);font-size:11.5px;color:var(--text-2);white-space:nowrap}
+.goal .gd{font-size:11.5px;color:var(--text-3);margin-top:2px}
+.goal .track{margin-top:6px}
+.goal.done .gn{color:var(--good)}
+.goal.done .gp{color:var(--good)}
+
 /* ---- phones and small tablets ---- */
 @media (max-width:760px){
   .topbar-row{flex-wrap:wrap;gap:8px;padding:8px 10px}
@@ -366,8 +393,12 @@ pre.devdump{background:#151b23;border:1px solid #2a333f;border-radius:6px;paddin
   input[type=text],input[type=number],select{font-size:16px;padding:8px 9px}
   table.rates input{font-size:16px;padding:6px 5px}
   #toasts{left:10px;right:10px;bottom:10px;max-width:none}
+  body.tut-on #toasts{top:64px;bottom:auto}
   .modal{max-height:88vh}
   .gostats{grid-template-columns:1fr}
+  .tut-coach{left:10px!important;right:10px;bottom:10px;top:auto!important;width:auto;
+    max-height:min(36vh,280px)}
+  .tut-coach .tf .btn{flex:1}
 }
 </style>
 </head>
@@ -427,6 +458,10 @@ pre.devdump{background:#151b23;border:1px solid #2a333f;border-radius:6px;paddin
 
     <!-- ============ OVERVIEW ============ -->
     <section class="tabpanel on" data-panel="overview">
+      <div class="card" id="ovGoalsCard" style="margin-bottom:12px">
+        <h3><span>Goals</span><span class="dim" id="ovGoalsCount"></span></h3>
+        <div class="body" id="ovGoals"></div>
+      </div>
       <div class="grid g4" style="margin-bottom:12px">
         <div class="card">
           <h3>Balance sheet</h3>
@@ -691,6 +726,10 @@ pre.devdump{background:#151b23;border:1px solid #2a333f;border-radius:6px;paddin
           <div class="body" id="setSave"></div>
         </div>
         <div class="card">
+          <h3>Walkthrough</h3>
+          <div class="body" id="setWalk"></div>
+        </div>
+        <div class="card">
           <h3>Sandbox tools</h3>
           <div class="body" id="setSandbox"></div>
         </div>
@@ -715,6 +754,7 @@ pre.devdump{background:#151b23;border:1px solid #2a333f;border-radius:6px;paddin
 
 <div id="toasts"></div>
 <div id="modalRoot"></div>
+<div id="tutRoot" class="tut-root hidden" aria-live="polite"></div>
 <script>
 "use strict";
 /* =========================================================================
@@ -1293,6 +1333,7 @@ function newGame(bankName, charterKey){
              complianceFines:0, grantReceived:0, autoDecidedApps:0, opErrorCount:0, opErrorCost:0,
              crossSellBooked:0, sandboxUsed:false },
     log: [], decisions: [],
+    goals: blankGoals(ch.capital),
   };
   S.capital.founderCapacityMax = Math.round(ch.capital * CFG.FOUNDER_CAPACITY_MAX_MULT);
   S.capital.founderCapacity = Math.round(ch.capital * CFG.FOUNDER_CAPACITY_START_MULT);
@@ -4148,6 +4189,9 @@ function stepDay(){
   S.stats.peakAssets = Math.max(S.stats.peakAssets, m.assets);
   S.stats.peakEquity = Math.max(S.stats.peakEquity, m.equity);
 
+  checkGoals(false);
+  tutorialOnSim();
+
   DIRTY.kpi = true; DIRTY.overview = true; DIRTY.portfolio = true;
   if(S.day % 20 === 0) saveGame();
 }
@@ -4489,6 +4533,8 @@ function adoptState(obj){
   // older saves predate competitor banks entirely — seed them retroactively
   // rather than leaving a returning player with an empty map forever
   if(!S.competitors || !S.competitors.length) S.competitors = makeCompetitors(CHARTERS[S.charter] || CHARTERS.community);
+  if(!S.goals) S.goals = blankGoals(S.gl && S.gl.paidIn);
+  else S.goals = migrateGoals(S.goals, S.gl && S.gl.paidIn);
   LEDGER_ERRORS = [];
   _mv++;
   reconcileDetail();
@@ -4522,6 +4568,7 @@ function loop(now){
   // time. This fires purely off the wall clock instead, regardless of speed.
   if(S && !S.over && Date.now() - (S.lastSaved || 0) > CFG.AUTOSAVE_MS) saveGame();
   renderTick(now);
+  paintTutorial();
   requestAnimationFrame(loop);
 }
 
@@ -4659,6 +4706,7 @@ function renderHeader(){
 /* ------------------------------ overview ------------------------------ */
 function renderOverview(){
   const m = M(), g = S.gl;
+  renderGoals();
   setHTML("ovBS",
     headRow("Assets") +
     row("Cash &amp; reserves", fmtMoney(g.cash)) +
@@ -4996,6 +5044,7 @@ function resolveApp(app, action, offer){
   }
   S.apps.splice(i, 1);
   decide(app, action, offer);
+  if(app.product !== "deposit") tutorialNote("decide");
   counterOpen = null;
   DIRTY.apps = true; DIRTY.kpi = true; DIRTY.overview = true; DIRTY.portfolio = true;
   renderApplications();
@@ -5186,6 +5235,7 @@ function handleBind(e){
     if(el.type !== "range") el.value = el.dataset.scale ? round2(v/+el.dataset.scale) : round2(v);
   }
   setPath(S, el.dataset.bind, v);
+  if(el.dataset.bind && el.dataset.bind.indexOf("rates.") === 0) tutorialNote("rate");
   // policy bands must stay coherent
   const p = S.policy;
   p.autoDecline = clamp(p.autoDecline, 300, 850);
@@ -5226,6 +5276,7 @@ function applyLoanRatePreset(key){
   }
   logEvent(`Loan and card rate sheet auto-set to ${RATE_PRESET_LABEL[key].toLowerCase()} (${off.loanOffset>=0?"+":""}${off.loanOffset.toFixed(2)}pt vs market, every tier).`, "info");
   DIRTY.kpi = true; DIRTY.overview = true;
+  tutorialNote("rate");
   buildRates(); saveGame();
 }
 function applyDepositRatePreset(key){
@@ -5234,6 +5285,7 @@ function applyDepositRatePreset(key){
     S.rates.dep[k] = round2(clamp(marketDepAPY(k) + off.depOffset, 0, 12));
   logEvent(`Deposit rate sheet auto-set to ${RATE_PRESET_LABEL[key].toLowerCase()} (${off.depOffset>=0?"+":""}${off.depOffset.toFixed(2)}pt vs market, every product).`, "info");
   DIRTY.kpi = true; DIRTY.overview = true;
+  tutorialNote("rate");
   buildRates(); saveGame();
 }
 function presetButtons(scope){
@@ -6206,6 +6258,19 @@ function buildSettings(){
     row("Founded", "day 0") + row("Days survived", S.day) +
     row("Months closed", S.history.length));
 
+  const tut = tutorialPref();
+  const tutLabel = !tut || tut.status === "pending" ? "Not started"
+    : tut.status === "active" ? "In progress"
+    : tut.status === "skipped" ? "Skipped" : "Completed";
+  setHTML("setWalk",
+    `<div class="hint" style="margin-bottom:9px">A short first-month walkthrough uses the real screens:
+      set a rate, decide a loan, and close the books. It is optional, and returning players are not asked again
+      once it is finished or skipped.</div>` +
+    row("Status", tutLabel) +
+    `<div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:11px">
+      <button class="btn primary" id="btnReplayTut">Replay first-month walkthrough</button>
+    </div>`);
+
   setHTML("setSave",
     `<div class="hint" style="margin-bottom:9px">The game autosaves to this device's storage every 20 simulated
       days, every 2 minutes of real time regardless of speed or pause, and whenever you make a decision — stored in
@@ -6668,6 +6733,7 @@ function setTab(name){
   for(const b of $("tabNav").children) b.classList.toggle("on", b.dataset.tab === name);
   for(const p of document.querySelectorAll(".tabpanel")) p.classList.toggle("on", p.dataset.panel === name);
   buildTab(name);
+  paintTutorial();
 }
 function renderTick(now){
   if(!S) return;
@@ -6769,6 +6835,7 @@ function showNewBank(){
     setTab("overview");
     saveGame();
     setSpeed(1);
+    maybeStartTutorial(true);
   };
 }
 function showGameOver(){
@@ -7251,8 +7318,13 @@ function wire(){
     if(e.target.id === "btnImport"){ $("fileImport").click(); return; }
     if(e.target.id === "btnReset"){
       if(confirm("Abandon this bank and start a new one? The current save is deleted.")){
+        stopTutorial(false);
         clearSave(); showNewBank();
       }
+      return;
+    }
+    if(e.target.id === "btnReplayTut"){
+      startTutorial(true);
       return;
     }
   });
@@ -7313,7 +7385,361 @@ function wire(){
     if(document.hidden){ saveGame(); if(S && S.pauseOnBlur !== false) setSpeed(0); }
   });
   window.addEventListener("beforeunload", () => { if(S) saveGame(); });
-  window.addEventListener("resize", () => { if(activeTab === "financials") drawCharts(); });
+  window.addEventListener("resize", () => { if(activeTab === "financials") drawCharts(); paintTutorial(); });
+}
+
+/* ===================== goals & first-month walkthrough =====================
+   Presentation only: nothing here changes rates, credit, or the ledger.
+   Goal progress lives on the save so a returning bank keeps its milestones.
+   Walkthrough completion lives in localStorage so a new charter on the same
+   device is not nagged after the player has already finished or skipped it.
+   ======================================================================== */
+const TUTORIAL_KEY = "reserve.tutorial.v1";
+const GOAL_DEFS = [
+  { id:"firstClose", title:"Close the first month",
+    detail:"Keep the charter open through the first month-end, when interest, costs and tax actually post.",
+    target:() => CFG.DAYS_PER_MONTH,
+    value:() => Math.min(S.day, CFG.DAYS_PER_MONTH),
+    done:() => S.history.length >= 1 || S.day >= CFG.DAYS_PER_MONTH,
+    label:() => `${Math.min(S.day, CFG.DAYS_PER_MONTH)} / ${CFG.DAYS_PER_MONTH} days` },
+  { id:"profitMonth", title:"Close a profitable month",
+    detail:"Finish any month with positive net income after interest, provisions, costs and tax.",
+    target:() => 1,
+    value:() => (S.history.some(h => h.ni > 0) || netIncomeOf(S.is.last) > 0) ? 1 : 0,
+    done:() => S.history.some(h => h.ni > 0) || (S.history.length > 0 && netIncomeOf(S.is.last) > 0),
+    label:() => (S.history.some(h => h.ni > 0) ? "A profitable month is on the books" : "No profitable close yet") },
+  { id:"firstYear", title:"Survive the first year",
+    detail:"Hold the charter for 12 months (360 days) without a liquidity failure, seizure, or other wind-down.",
+    target:() => CFG.DAYS_PER_MONTH * CFG.MONTHS_PER_YEAR,
+    value:() => Math.min(S.day, CFG.DAYS_PER_MONTH * CFG.MONTHS_PER_YEAR),
+    done:() => !S.over && S.day >= CFG.DAYS_PER_MONTH * CFG.MONTHS_PER_YEAR,
+    label:() => `${Math.min(S.day, 360)} / 360 days` },
+  { id:"growEquity", title:"Grow equity 10%",
+    detail:"Retain enough profit that equity sits at least 10% above the capital you opened with.",
+    target:() => Math.round((S.goals.originPaidIn || S.gl.paidIn) * 1.10),
+    value:() => M().equity,
+    done:() => M().equity >= (S.goals.originPaidIn || S.gl.paidIn) * 1.10,
+    label:() => `${fmtCompact(M().equity)} / ${fmtCompact((S.goals.originPaidIn || S.gl.paidIn) * 1.10)}` },
+];
+function blankGoals(originPaidIn){
+  return { originPaidIn: originPaidIn || 0, done: {}, seen: {} };
+}
+function migrateGoals(g, paidIn){
+  const o = blankGoals(g && g.originPaidIn ? g.originPaidIn : paidIn);
+  if(g && g.done) o.done = Object.assign({}, g.done);
+  if(g && g.seen) o.seen = Object.assign({}, g.seen);
+  if(!o.originPaidIn) o.originPaidIn = paidIn || 0;
+  return o;
+}
+function renderGoals(){
+  if(!S) return;
+  if(!S.goals) S.goals = blankGoals(S.gl.paidIn);
+  let nDone = 0;
+  const html = GOAL_DEFS.map(g => {
+    const complete = !!(S.goals.done[g.id] || g.done());
+    if(complete) nDone++;
+    const tgt = Math.max(1e-9, g.target());
+    const val = g.value();
+    const pctW = complete ? 100 : clamp(val / tgt, 0, 1) * 100;
+    return `<div class="goal${complete?" done":""}">
+      <div class="gt"><span class="gn">${complete ? "✓ " : ""}${g.title}</span>
+        <span class="gp">${complete ? "Done" : g.label()}</span></div>
+      <div class="gd">${g.detail}</div>
+      <div class="track"><div class="fill" style="width:${pctW.toFixed(1)}%;background:${complete?"var(--good)":"var(--accent)"}"></div></div>
+    </div>`;
+  }).join("");
+  setHTML("ovGoals", html);
+  setText("ovGoalsCount", `${nDone} / ${GOAL_DEFS.length}`);
+}
+function checkGoals(silent){
+  if(!S || !S.goals) return;
+  let changed = false;
+  for(const g of GOAL_DEFS){
+    if(S.goals.done[g.id]) continue;
+    if(!g.done()) continue;
+    S.goals.done[g.id] = S.day;
+    S.goals.seen[g.id] = true;
+    changed = true;
+    if(!silent && !S.over){
+      toast("Goal complete", g.title + " — " + g.detail, "ok");
+      logEvent("Goal complete: " + g.title + ".", "ok");
+    }
+  }
+  if(changed){ DIRTY.overview = true; saveGame(); }
+  if(activeTab === "overview") renderGoals();
+}
+
+const TUT_STEPS = [
+  { id:"welcome", title:"Your first month",
+    body:"You own this bank. People apply to deposit money or borrow it, you set the prices, and at month-end the books close. This walkthrough uses the real screens. Skip anytime — you can replay it from Settings.",
+    tab:"overview", highlight:"#kpiStrip", next:true },
+  { id:"ratios", title:"Two numbers can take the bank",
+    body:"Reserve ratio is cash on hand versus deposits — stay at or above 10%, or a run can start. Capital ratio is equity versus risky assets — stay at or above 8%, or the regulator steps in. Both sit in the strip above.",
+    tab:"overview", highlight:"#kpiRR", highlight2:"#kpiCAR", next:true },
+  { id:"rate", title:"Set a rate",
+    body:"Change one number on Rates & Policy — savings APY is a good start — or tap a preset. Pay above the market and deposits grow, but funding gets expensive. Charge more on loans and you earn more per loan, but fewer borrowers take the offer.",
+    tab:"rates", highlight:"[data-bind='rates.dep.savings']", wait:"rate",
+    hint:"Change savings APY, or tap Aggressive, Passive, or Lean." },
+  { id:"queue", title:"Wait for a file to review",
+    body:"Most applicants are decided by your policy. Scores in the middle land on Applications. Unpause — 15× is fine — and wait until a credit file appears. The walkthrough pauses when one does.",
+    tab:"applications", highlight:"nav.tabs button[data-tab='applications']", wait:"queue",
+    hint:"Press 15× and wait for the Applications badge to light up." },
+  { id:"decide", title:"Approve or deny a loan",
+    body:"Read the file: score, debt-to-income, expected loss, and what booking it does to your ratios. Approve if the spread is worth the risk and the ratios still hold. Deny if it is not. Either choice is a real decision.",
+    tab:"applications", highlight:".appcard[data-id] .appacts", wait:"decide",
+    hint:"Use Approve or Deny on a credit file." },
+  { id:"close", title:"Advance to month-end",
+    body:"Interest, payments, losses, costs and tax post when the month closes — not gradually through the month. Unpause and let the calendar reach day 30. At 15× a month takes about five seconds.",
+    tab:"overview", highlight:"#speedCtl", wait:"month",
+    hint:"Unpause and let the month close." },
+  { id:"books", title:"Read what changed",
+    body:"Look at Last full month and Year to date on the income statement — that is the close you just ran. Equity moved with the result. Net income (MTD) starts over near zero until the next close; that is the ledger, not a bug. Goals on Overview track the longer game: a profit, a first year, growing equity.",
+    tab:"overview", highlight:"#ovIS", next:true },
+  { id:"done", title:"You're ready to run the bank",
+    body:"Keep the two ratios above their floors, review the queue before files expire, and reprice when the market rate moves. The other tabs are there when you need them.",
+    tab:"overview", highlight:"#ovGoalsCard", next:true, finish:true },
+];
+let tut = { active:false, idx:0, noted:{}, built:-1, scrolled:-1, hist0:0 };
+
+function tutorialPref(){
+  try{ return JSON.parse(localStorage.getItem(TUTORIAL_KEY) || "null"); }catch(e){ return null; }
+}
+function setTutorialPref(obj){
+  try{ localStorage.setItem(TUTORIAL_KEY, JSON.stringify(obj)); }catch(e){}
+}
+function tutorialCreditApps(){
+  return S && S.apps ? S.apps.filter(a => a.product !== "deposit") : [];
+}
+function maybeStartTutorial(fromNewGame){
+  const pref = tutorialPref();
+  if(pref && (pref.status === "done" || pref.status === "skipped")) return;
+  if(fromNewGame){ startTutorial(false); return; }
+  if(pref && pref.status === "active") startTutorial(false, pref.step || 0, pref.hist0);
+}
+function startTutorial(replay, step, hist0){
+  if(!S || S.over) return;
+  tut.active = true;
+  tut.idx = clamp(step || 0, 0, TUT_STEPS.length - 1);
+  tut.noted = {};
+  tut.built = -1;
+  tut.scrolled = -1;
+  tut.hist0 = (!replay && hist0 != null) ? hist0 : S.history.length;
+  setTutorialPref({ status:"active", step: tut.idx, hist0: tut.hist0 });
+  setSpeed(0);
+  document.body.classList.add("tut-on");
+  $("tutRoot").classList.remove("hidden");
+  applyTutorialStep();
+  if(replay) toast("Walkthrough", "First-month walkthrough restarted. Skip anytime.", "ok");
+}
+function stopTutorial(mark){
+  tut.active = false;
+  tut.built = -1;
+  document.body.classList.remove("tut-on");
+  $("tutRoot").classList.add("hidden");
+  $("tutRoot").innerHTML = "";
+  clearTutorialHighlight();
+  if(mark === "done") setTutorialPref({ status:"done", step: TUT_STEPS.length });
+  else if(mark === "skipped") setTutorialPref({ status:"skipped", step: tut.idx });
+  if(activeTab === "settings") buildSettings();
+}
+function skipTutorial(){
+  stopTutorial("skipped");
+  toast("Walkthrough skipped", "Replay it anytime from Settings › Walkthrough.", "ok");
+}
+function finishTutorial(){
+  stopTutorial("done");
+  toast("Walkthrough complete", "You have the core loop: price, decide, close the books. Goals on Overview are the longer game.", "ok");
+}
+function tutorialNote(kind){
+  if(!tut.active) return;
+  tut.noted[kind] = true;
+  advanceTutorialIfReady();
+}
+function tutorialOnSim(){
+  if(!tut.active || !S) return;
+  const step = TUT_STEPS[tut.idx];
+  if(!step) return;
+  if(step.wait === "queue" && tutorialCreditApps().length){
+    setSpeed(0);
+    tut.idx = Math.min(tut.idx + 1, TUT_STEPS.length - 1);
+    tut.built = -1;
+    tut.scrolled = -1;
+    setTutorialPref({ status:"active", step: tut.idx, hist0: tut.hist0 });
+    applyTutorialStep();
+    return;
+  }
+  if(step.wait === "month" && S.history.length > tut.hist0){
+    setSpeed(0);
+    DIRTY.overview = true;
+    tut.idx = Math.min(tut.idx + 1, TUT_STEPS.length - 1);
+    tut.built = -1;
+    tut.scrolled = -1;
+    setTutorialPref({ status:"active", step: tut.idx, hist0: tut.hist0 });
+    applyTutorialStep();
+  }
+}
+function advanceTutorialIfReady(){
+  if(!tut.active) return;
+  const step = TUT_STEPS[tut.idx];
+  if(!step || !step.wait) return;
+  if(step.wait === "rate" && tut.noted.rate) goTutorial(1);
+  else if(step.wait === "decide" && tut.noted.decide) goTutorial(1);
+}
+function goTutorial(delta){
+  if(!tut.active) return;
+  const next = tut.idx + delta;
+  if(next >= TUT_STEPS.length){ finishTutorial(); return; }
+  tut.idx = clamp(next, 0, TUT_STEPS.length - 1);
+  tut.noted = {};
+  tut.built = -1;
+  tut.scrolled = -1;
+  setTutorialPref({ status:"active", step: tut.idx, hist0: tut.hist0 });
+  applyTutorialStep();
+}
+function applyTutorialStep(){
+  if(!tut.active) return;
+  const step = TUT_STEPS[tut.idx];
+  if(!step) return;
+  if(step.tab) setTab(step.tab);
+  else paintTutorial();
+  if(activeTab === "applications"){ renderApplications(); renderDecisions(); }
+  if(step.wait === "queue" && tutorialCreditApps().length){
+    tut.idx = Math.min(tut.idx + 1, TUT_STEPS.length - 1);
+    tut.built = -1;
+    tut.scrolled = -1;
+    applyTutorialStep();
+    return;
+  }
+  if(step.wait === "decide" && !tutorialCreditApps().length){
+    // file vanished before a decision — wait again rather than stall
+    tut.idx = TUT_STEPS.findIndex(s => s.id === "queue");
+    tut.built = -1;
+    tut.scrolled = -1;
+    applyTutorialStep();
+    return;
+  }
+  if(step.wait === "month" && S.history.length > tut.hist0){
+    tut.idx = Math.min(tut.idx + 1, TUT_STEPS.length - 1);
+    tut.built = -1;
+    tut.scrolled = -1;
+    applyTutorialStep();
+  }
+}
+function clearTutorialHighlight(){
+  document.querySelectorAll(".tut-hl").forEach(el => el.classList.remove("tut-hl"));
+}
+function tutorialTarget(sel){
+  if(!sel) return null;
+  let el = document.querySelector(sel);
+  if(!el) return null;
+  if(el.id === "kpiRR" || el.id === "kpiCAR") el = el.closest(".kpi") || el;
+  if(el.id === "ovIS") el = el.closest(".card") || el;
+  return el;
+}
+function tutorialCreditCard(){
+  const cards = document.querySelectorAll(".appcard");
+  for(const c of cards){
+    if(c.querySelector("button[data-act='counter']")) return c;
+  }
+  return cards[0] || null;
+}
+function paintTutorial(){
+  if(!tut.active){ $("tutRoot").classList.add("hidden"); return; }
+  if($("modalRoot") && $("modalRoot").children.length){ $("tutRoot").classList.add("hidden"); return; }
+  $("tutRoot").classList.remove("hidden");
+  const step = TUT_STEPS[tut.idx];
+  if(!step) return;
+  if(step.wait === "decide" && !tutorialCreditApps().length){
+    tut.idx = TUT_STEPS.findIndex(s => s.id === "queue");
+    tut.built = -1;
+    tut.scrolled = -1;
+    applyTutorialStep();
+    return;
+  }
+  if((step.id === "queue" || step.id === "decide") && activeTab === "applications"
+      && S.apps.length && !document.querySelector(".appcard")){
+    renderApplications(); renderDecisions();
+  }
+  if(tut.built !== tut.idx){
+    tut.built = tut.idx;
+    const waiting = !!step.wait;
+    $("tutRoot").innerHTML = `<div class="tut-spot" id="tutSpot"></div>
+      <div class="tut-coach" id="tutCoach" role="dialog" aria-labelledby="tutTitle">
+        <div class="th"><h2 id="tutTitle">${esc(step.title)}</h2>
+          <span class="stepn">${tut.idx+1} / ${TUT_STEPS.length}</span></div>
+        <div class="tb">${esc(step.body)}${step.hint?`<div class="hint" style="margin-top:7px">${esc(step.hint)}</div>`:""}</div>
+        <div class="tf">
+          <button class="btn" id="tutSkip">Skip</button>
+          ${step.next || step.finish ? `<button class="btn primary" id="tutNext">${step.finish?"Finish":"Next"}</button>`
+            : `<button class="btn primary" id="tutNext" disabled>Waiting…</button>`}
+        </div>
+      </div>`;
+    $("tutSkip").onclick = skipTutorial;
+    const nx = $("tutNext");
+    if(nx && !nx.disabled) nx.onclick = () => { if(step.finish) finishTutorial(); else goTutorial(1); };
+  } else if(step.wait){
+    const nx = $("tutNext");
+    const ready = (step.wait === "rate" && tut.noted.rate)
+      || (step.wait === "decide" && tut.noted.decide)
+      || (step.wait === "queue" && tutorialCreditApps().length)
+      || (step.wait === "month" && S.history.length > tut.hist0);
+    if(nx){
+      nx.disabled = !ready;
+      nx.textContent = ready ? "Next" : "Waiting…";
+      nx.onclick = ready ? () => goTutorial(1) : null;
+    }
+  }
+  clearTutorialHighlight();
+  let a = tutorialTarget(step.highlight);
+  if(step.wait === "decide"){
+    const card = tutorialCreditCard();
+    if(card) a = card;
+  }
+  const b = tutorialTarget(step.highlight2);
+  if(a){
+    a.classList.add("tut-hl");
+    if(tut.scrolled !== tut.idx){
+      tut.scrolled = tut.idx;
+      a.scrollIntoView({ block: window.innerWidth < 760 ? "start" : "nearest", inline:"nearest" });
+    }
+  }
+  if(b) b.classList.add("tut-hl");
+  placeTutorialCoach(a, b);
+}
+function placeTutorialCoach(a, b){
+  const spot = $("tutSpot"), coach = $("tutCoach");
+  if(!spot || !coach) return;
+  const phone = window.innerWidth < 760;
+  let rect = null;
+  if(a){
+    const r1 = a.getBoundingClientRect();
+    rect = { top:r1.top, left:r1.left, right:r1.right, bottom:r1.bottom };
+    if(b){
+      const r2 = b.getBoundingClientRect();
+      rect.top = Math.min(rect.top, r2.top);
+      rect.left = Math.min(rect.left, r2.left);
+      rect.right = Math.max(rect.right, r2.right);
+      rect.bottom = Math.max(rect.bottom, r2.bottom);
+    }
+    const pad = 6;
+    spot.style.top = Math.max(4, rect.top - pad) + "px";
+    spot.style.left = Math.max(4, rect.left - pad) + "px";
+    spot.style.width = Math.min(window.innerWidth - 8, rect.right - rect.left + pad*2) + "px";
+    spot.style.height = Math.min(window.innerHeight - 8, rect.bottom - rect.top + pad*2) + "px";
+    spot.style.display = "block";
+  } else spot.style.display = "none";
+
+  // Dock the coach to the bottom so the highlighted control stays readable
+  // on both desktop and a phone-sized screen.
+  coach.style.top = "auto";
+  coach.style.bottom = phone ? "10px" : "16px";
+  if(phone){
+    coach.style.left = "10px";
+    coach.style.right = "10px";
+  } else {
+    coach.style.left = "auto";
+    coach.style.right = "16px";
+  }
 }
 
 /* --------------------------------- boot -------------------------------- */
@@ -7329,8 +7755,10 @@ function wire(){
   wire();
   if(await loadGame()){
     setTab("overview");
+    checkGoals(true);
     if(S.reg.pendingForbearance) showForbearanceModal();
     else toast("Welcome back", `${S.bankName}, ${fmtDate(S.day)}. Resumed paused — press space or 1× to continue.`, "ok");
+    maybeStartTutorial(false);
   } else {
     newGame("Reserve Trust", "community");   // placeholder so the UI has state behind the dialog
     S.speed = 0;
